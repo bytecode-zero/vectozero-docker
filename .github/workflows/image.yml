@@ -1,0 +1,45 @@
+name: image
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths-ignore: ['**.md', 'LICENSE']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: docker build -t vectozero:test .
+
+      - name: Smoke test (read-only, no capabilities, non-root)
+        run: |
+          docker run -d --name vz --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges -p 8080:8080 vectozero:test
+          for i in $(seq 1 30); do curl -fs localhost:8080/health && break; sleep 1; done
+          echo
+          mkdir -p samples && docker run --rm --entrypoint vecto -v "$PWD/samples:/out" --user "$(id -u)" -e HOME=/tmp -e DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 vectozero:test samples /out
+          f=$(ls samples/*.png | head -1); echo "sample: $f"
+          curl -fsS -D headers.txt -o out.svg --data-binary @"$f" -H 'Content-Type: image/png' 'localhost:8080/trace'
+          cat headers.txt; head -c 300 out.svg; echo
+          grep -q '<svg' out.svg
+          code=$(curl -s -o /dev/null -w '%{http_code}' --data-binary @"$f" 'localhost:8080/trace?colors=99'); test "$code" = 400
+          docker logs vz
+
+      - name: Push to GHCR
+        if: github.event_name != 'pull_request'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          tags="latest"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then tags="${GITHUB_REF#refs/tags/v}"; fi
+          for t in $tags; do docker tag vectozero:test "$IMAGE:$t"; docker push "$IMAGE:$t"; done
