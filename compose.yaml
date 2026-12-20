@@ -1,0 +1,20 @@
+# Example. No published port: put it on the same Docker network as the app that calls it
+# (e.g. n8n) and use http://vectozero:8080. Publish a port only if you need it from outside.
+services:
+  vectozero:
+    image: ghcr.io/bytecode-zero/vectozero-docker:latest
+    container_name: vectozero
+    restart: unless-stopped
+    environment:
+      - MAX_UPLOAD_MB=${VECTOZERO_MAX_UPLOAD_MB:-20}
+      - MAX_JOBS=${VECTOZERO_MAX_JOBS:-2}
+    # ports:
+    #   - "8080:8080"
+    mem_limit: 1g
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
